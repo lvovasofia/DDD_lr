@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Application.Domain\Application.Domain.csproj" />
     <ProjectReference Include="..\Application.App\Application.App.csproj" />
+    <ProjectReference Include="..\Application.Integration\Application.Integration.csproj" />
+    <ProjectReference Include="..\Warehouse\Warehouse.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
