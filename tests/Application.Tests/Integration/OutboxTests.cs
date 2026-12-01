@@ -1,4 +1,3 @@
-
 using System;
 using System.IO;
 using Application.Infrastructure.Messaging;
@@ -9,12 +8,15 @@ namespace Application.Tests.Integration;
 
 public sealed class OutboxTests
 {
+    private static readonly DateTimeOffset FixedNow =
+        new DateTimeOffset(2025, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public void ConfirmIssue_SavesStatusAndOutboxTogether()
     {
         var sender = new IssueSender(Guid.NewGuid(), Guid.NewGuid());
 
-        sender.ConfirmIssue(DateTimeOffset.UtcNow);
+        sender.ConfirmIssue(FixedNow);
 
         Assert.Equal("Issued", sender.State.Status);
         Assert.NotNull(sender.State.Outbox);
@@ -28,7 +30,7 @@ public sealed class OutboxTests
         var before = sender.State;
 
         Assert.Throws<IOException>(() =>
-            sender.ConfirmIssue(DateTimeOffset.UtcNow, true));
+            sender.ConfirmIssue(FixedNow, true));
 
         Assert.Equal(before, sender.State);
     }
@@ -37,7 +39,7 @@ public sealed class OutboxTests
     public void LostAcknowledgement_KeepsOutboxUnsent_RetrySendsSameMessage()
     {
         var sender = new IssueSender(Guid.NewGuid(), Guid.NewGuid());
-        var now = DateTimeOffset.UtcNow;
+        var now = FixedNow;
 
         sender.ConfirmIssue(now);
 
@@ -66,7 +68,7 @@ public sealed class OutboxTests
     public void DeliveredMessage_IsNotSentAgain()
     {
         var sender = new IssueSender(Guid.NewGuid(), Guid.NewGuid());
-        var now = DateTimeOffset.UtcNow;
+        var now = FixedNow;
         sender.ConfirmIssue(now);
 
         int count = 0;
