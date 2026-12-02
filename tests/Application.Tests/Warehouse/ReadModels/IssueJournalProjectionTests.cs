@@ -8,60 +8,105 @@ namespace Application.Tests.Warehouse.ReadModels;
 
 public sealed class IssueJournalProjectionTests
 {
-    [Fact]
-    public void Projection_FollowsIssueConfirmation()
-    {
-        var now = new DateTimeOffset(
-            2025, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Now =
+        new(2025, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-        var order = new IssueOrder(Guid.NewGuid(), Guid.NewGuid());
-        var projector = new IssueJournalProjector();
+    private readonly IssueOrder order =
+        new(Guid.NewGuid(), Guid.NewGuid());
+
+    private readonly IssueJournalProjector projector = new();
+
+    [Fact]
+    public void ConfirmedIssue_UpdatesJournal()
+    {
         var query = new IssueJournalQuery(projector);
 
-        // Початковий стан
+        projector.Apply(IssueJournalProjector.Image(order, 1));
+
+        order.ConfirmIssue(Now);
+        var issued = IssueJournalProjector.Image(order, 2);
+
+        projector.Apply(issued);
+
+        Assert.Equal(Now, issued.IssuedAt);
+        Assert.Equal(issued, query.Execute("Issued").Single());
+        Assert.Empty(query.Execute("ReadyForIssue"));
+    }
+
+    [Fact]
+    public void Journal_LagsUntilImageApplied()
+    {
+        var query = new IssueJournalQuery(projector);
+
         var ready = IssueJournalProjector.Image(order, 1);
         projector.Apply(ready);
 
-        Assert.Equal(ready, query.Execute("ReadyForIssue").Single());
-
-        // Предметна команда та відставання читання
-        order.ConfirmIssue(now);
+        order.ConfirmIssue(Now);
         var issued = IssueJournalProjector.Image(order, 2);
 
-        Assert.Equal("Issued", order.Status);
         Assert.Equal(ready, query.Execute().Single());
 
-        // Наступна команда перевіряє агрегат
         Assert.Throws<InvalidOperationException>(
-            () => order.ConfirmIssue(now));
+            () => order.ConfirmIssue(Now));
 
-        // Оновлення проєкції
         projector.Apply(issued);
 
         Assert.Equal(issued, query.Execute("Issued").Single());
-        Assert.Empty(query.Execute("ReadyForIssue"));
+    }
 
-        // Точний повтор
+    [Fact]
+    public void SameImageTwice_KeepsOneRow()
+    {
+        var image = IssueJournalProjector.Image(order, 1);
+
+        projector.Apply(image);
+        projector.Apply(image);
+
+        Assert.Equal(image, projector.Query().Single());
+    }
+
+    [Fact]
+    public void OlderRevision_IsSkipped()
+    {
+        var ready = IssueJournalProjector.Image(order, 1);
+
+        order.ConfirmIssue(Now);
+        var issued = IssueJournalProjector.Image(order, 2);
+
         projector.Apply(issued);
-        Assert.Equal(issued, query.Execute().Single());
-
-        // Старіша ревізія
         projector.Apply(ready);
-        Assert.Equal(issued, query.Execute().Single());
 
-        // Конфлікт ревізій
+        Assert.Equal(issued, projector.Query().Single());
+    }
+
+    [Fact]
+    public void SameRevisionWithOtherContent_IsConflict()
+    {
+        var image = IssueJournalProjector.Image(order, 1);
+        projector.Apply(image);
+
         var conflict = Assert.Throws<InvalidDataException>(() =>
-            projector.Apply(issued with { Status = "ReadyForIssue" }));
+            projector.Apply(image with { Status = "Issued" }));
 
         Assert.Equal("revision_conflict", conflict.Message);
+        Assert.Equal(image, projector.Query().Single());
+    }
 
-        // Перебудова з поточного стану агрегату
-        projector.Rebuild(Array.Empty<IssueJournalImage>());
-        projector.Rebuild(new[]
-        {
-            IssueJournalProjector.Image(order, 2)
-        });
+    [Fact]
+    public void Rebuild_RestoresJournalFromCurrentImages()
+    {
+        projector.Apply(IssueJournalProjector.Image(order, 1));
 
-        Assert.Equal(issued, query.Execute().Single());
+        var other = new IssueOrder(
+            Guid.NewGuid(), Guid.NewGuid());
+
+        projector.Apply(IssueJournalProjector.Image(other, 1));
+
+        order.ConfirmIssue(Now);
+        var issued = IssueJournalProjector.Image(order, 2);
+
+        projector.Rebuild(new[] { issued });
+
+        Assert.Equal(issued, projector.Query().Single());
     }
 }
