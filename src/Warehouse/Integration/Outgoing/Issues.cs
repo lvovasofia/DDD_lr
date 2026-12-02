@@ -1,4 +1,3 @@
-
 using System;
 using System.Text.Json;
 
@@ -12,7 +11,6 @@ public sealed record IssueConfirmedMessage(
     long Revision,
     DateTimeOffset IssuedAtUtc,
     string StateCode);
-
 
 public sealed record IssueConfirmed(
     Guid EventId,
@@ -30,6 +28,10 @@ public sealed class IssueOrder
         _requestId = requestId;
         _storekeeperId = storekeeperId;
     }
+
+    public Guid RequestId => _requestId;
+
+    public Guid StorekeeperId => _storekeeperId;
 
     public string Status { get; private set; } = "ReadyForIssue";
 
